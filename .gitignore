@@ -1,0 +1,65 @@
+# Python virtual environment and caches
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.tmp
+
+# Environment variables, credentials, and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Face images, photos, videos, and generated plot images
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.webp
+*.gif
+*.tiff
+*.tif
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.m4v
+data/raw_students/
+data/test_dataset/
+
+# Face encodings, serialized models, and databases
+*.pkl
+*.pickle
+*.dat
+*.h5
+*.hdf5
+*.pt
+*.pth
+*.onnx
+*.pb
+*.tflite
+*.db
+*.sqlite
+*.sqlite3
+data/encodings.pkl
+
+# Student roster, attendance records, CSV/Excel files, and generated outputs
+data/students.json
+outputs/
+*.csv
+*.tsv
+*.xlsx
+*.xls
+
+# OS and editor artifacts
+.vscode/
+.DS_Store
+Thumbs.db
