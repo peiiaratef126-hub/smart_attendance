@@ -9,9 +9,10 @@ from enum import Enum
 from typing import Sequence
 
 import cv2
-import face_recognition
 import numpy as np
 from scipy.spatial.distance import euclidean
+
+from src import face_backend
 
 
 class LivenessState(str, Enum):
@@ -272,7 +273,7 @@ class BlinkLivenessDetector:
             return []
 
         tracks = self._match_faces_to_tracks(face_locations, ts)
-        landmarks_list = face_recognition.face_landmarks(
+        landmarks_list = face_backend.face_landmarks(
             rgb_image,
             face_locations=face_locations,
             model="large",

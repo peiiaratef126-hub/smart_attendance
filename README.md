@@ -1,160 +1,66 @@
-# Pattern Recognition Student Attendance System
+# Pattern Recognition Student Attendance System (Cloud Demo)
 
-A **100% local, privacy-preserving biometric student attendance system** built with Python, OpenCV (Linux **V4L2** camera backend), `dlib` / `face_recognition`, `scikit-learn`, and **Streamlit**, configured for **Visual Studio Code** on **Fedora Linux**.
+This `cloud-demo` branch adapts the attendance system for **Streamlit Community Cloud** using browser webcam capture (`streamlit-webrtc`) and strictly **per-visitor in-memory storage**.
 
-> **Privacy & Local-Only Guarantee:** All student photos, 128-d facial embeddings, V4L2 camera frames, daily CSV attendance logs, and evaluation plots remain strictly on `localhost`. Zero network requests, cloud APIs, or remote uploads are performed by the application.
+> **Remote Processing & Privacy Notice:** When deployed on Streamlit Community Cloud, browser camera frames and uploaded photos are transmitted to the remote server for face detection, EAR blink liveness, and 128-d feature extraction. All student rosters, photos, embeddings, test probes, and attendance tables are stored **only in each visitor's `st.session_state` RAM**—nothing is written to disk, and all data clears when the session ends or reloads. For 100% offline localhost processing (`V4L2` + local CSV/pickle storage), use the `main` branch.
 
 ---
 
-## 1. Pattern Recognition Pipeline Architecture
+## 1. Key Differences from `main`
 
-```text
-Input Image / Fedora V4L2 Frame (/dev/video0)
-   │
-   ▼
-[1] Illumination Normalization (src/encoder.py)
-   │  • Convert BGR → CIE LAB color space
-   │  • Apply CLAHE (Contrast Limited Adaptive Histogram Equalization) strictly
-   │    on the Luminance (L) channel so shadows/backlighting normalize without
-   │    distorting skin-tone chrominance (A, B channels)
-   ▼
-[2] Face Detection & 68-Point Landmark Alignment
-   │  • HOG + Linear SVM sliding-window detector (default CPU real-time mode)
-   │    or CNN detector
-   │  • 68-point facial landmark localization (eye contours, nose, mouth, jaw)
-   ▼
-[3] 128-d Deep Metric Feature Extraction (src/encoder.py)
-   │  • ResNet-34 metric embedding maps aligned face crop → R^128 vector
-   │  • Stored locally in data/encodings.pkl alongside student metadata
-   ▼
-[4] Anti-Spoofing Liveness State Machine (src/liveness.py)
-   │  • Eye Aspect Ratio: EAR = (||p2 - p6|| + ||p3 - p5||) / (2 * ||p1 - p4||)
-   │  • Multi-face FSM: WAITING_FOR_OPEN → EYES_OPEN → BLINK_CLOSING → VERIFIED
-   │  • Rejects static printed photos and permanently closed-eye spoofs
-   ▼
-[5] Decision Engine & Attendance Logging (src/recognizer.py)
-   │  • Euclidean distance d = ||e_probe - e_ref||_2 compared against threshold τ
-   │  • Classifies detections & roster into:
-   │      - PRESENT         (d ≤ τ and liveness verified)
-   │      - ABSENT          (registered student not yet verified for today)
-   │      - NOT REGISTERED  (d > τ or unknown identity)
-   │  • Persists daily roster log to outputs/attendance_logs/attendance_YYYY-MM-DD.csv
-   ▼
-[6] Biometric Evaluation Suite (src/evaluator.py)
-      • Sweeps threshold τ ∈ [0.10, 1.00] on genuine + impostor test probes
-      • Computes Confusion Matrix, Accuracy, Precision, Recall, F1, FAR, FRR, and EER
-      • Exports PNG plots & CSV/JSON reports to outputs/evaluation/
+| Feature | `main` (Local Fedora) | `cloud-demo` (Streamlit Cloud) |
+|---|---|---|
+| Live Camera | OpenCV `CAP_V4L2` (`/dev/video*`) | Browser webcam via `streamlit-webrtc` + `st.camera_input` fallback |
+| Anti-Spoofing | `BlinkLivenessDetector` EAR FSM | Same `BlinkLivenessDetector` EAR FSM inside thread-safe WebRTC processor |
+| Storage | Local files (`data/`, `outputs/`) | Strictly per-visitor `st.session_state` RAM (zero disk writes, CSV/JSON/PNG downloads) |
+| OpenCV | `opencv-python` | `opencv-python-headless` |
+| `dlib` Install | `dlib` + `face_recognition` | `dlib-bin` prebuilt wheels + `face-recognition-models` + `src/face_backend.py` (no CMake compile) |
+| NAT Traversal | Localhost only | TURN via `st.secrets` with public Google STUN fallback |
+
+---
+
+## 2. Deployment on Streamlit Community Cloud
+
+1. Push/select branch **`cloud-demo`** and set main file path to **`app.py`**.
+2. Keep Python version at **3.12** (recommended default on Streamlit Community Cloud).
+3. Dependencies are resolved automatically from:
+   - `requirements.txt` (`streamlit-webrtc`, `opencv-python-headless`, `dlib-bin`, `face-recognition-models`, `setuptools<81`, `av`)
+   - `packages.txt` (`libgl1`, `libglib2.0-0` — `ffmpeg` is omitted because `av` wheels bundle FFmpeg shared libraries)
+
+---
+
+## 3. Optional TURN Server Configuration (`st.secrets`)
+
+Public STUN (`stun:stun.l.google.com:19302`) is used automatically when no TURN secrets are set, and `st.camera_input` snapshot fallback remains available if WebRTC fails behind strict NAT/firewalls.
+
+To enable a TURN relay on Streamlit Community Cloud, add one of the following to **App Settings -> Secrets** (never commit `.streamlit/secrets.toml`):
+
+### Option A: Static TURN server (`[turn]`)
+```toml
+[turn]
+urls = ["turn:your-turn-host.example.com:3478", "turns:your-turn-host.example.com:5349"]
+username = "your-turn-username"
+credential = "your-turn-password"
 ```
 
----
+### Option B: Cloudflare Realtime TURN (dynamic short-lived credentials)
+```toml
+CLOUDFLARE_TURN_KEY_ID = "your-cloudflare-turn-key-id"
+CLOUDFLARE_TURN_KEY_API_TOKEN = "your-cloudflare-turn-api-token"
+```
 
-## 2. Directory Structure
-
-```text
-smart_attendance/
-├── .vscode/
-│   ├── launch.json          # Pre-configured VS Code Run/Debug profiles (GUI & CLI)
-│   └── settings.json        # Points Python interpreter to ./venv/bin/python
-├── data/
-│   ├── raw_students/        # Student enrollment photos (<student_id>_<student_name>.jpg)
-│   ├── test_dataset/        # Evaluation images (genuine + impostor faces)
-│   ├── students.json        # Course roster: {"101": {"name": "Ahmed Ali", "course": "Pattern Recognition"}}
-│   └── encodings.pkl        # Generated 128-d face embeddings database
-├── outputs/
-│   ├── attendance_logs/     # Daily CSV logs (attendance_YYYY-MM-DD.csv)
-│   └── evaluation/          # FAR/FRR/EER plots, confusion matrix PNGs, and metrics JSON/CSV
-├── src/
-│   ├── __init__.py
-│   ├── encoder.py           # CLAHE preprocessing & 128-d embedding extractor
-│   ├── liveness.py          # State-machine EAR blink detector (anti-spoofing)
-│   ├── recognizer.py        # V4L2 capture, matching engine & CSV attendance logger
-│   └── evaluator.py         # Confusion Matrix, Accuracy, FAR, FRR & EER evaluator
-├── app.py                   # Streamlit GUI (Live V4L2 Camera, Uploader, Roster, Evaluation)
-├── main.py                  # CLI entrypoint (argparse)
-├── requirements.txt         # Pinned compatible dependencies (numpy<2.0.0)
-└── README.md
+### Option C: Full `ice_servers` list
+```toml
+ice_servers = [
+  { urls = ["stun:stun.l.google.com:19302"] },
+  { urls = ["turn:your-turn-host.example.com:3478"], username = "user", credential = "secret" }
+]
 ```
 
 ---
 
-## 3. Environment Setup (Fedora Linux)
+## 4. Demo Usage Flow
 
-This project ships with a pre-configured Python 3.12 virtual environment in `./venv/` and pinned dependencies compatible with `numpy<2.0.0` and `dlib`.
-
-If you ever need to recreate the virtual environment manually on Fedora:
-
-```bash
-cd smart_attendance
-python3.12 -m venv venv
-source venv/bin/activate
-pip install --upgrade pip
-CMAKE_POLICY_VERSION_MINIMUM=3.5 pip install -r requirements.txt
-```
-
-Verify Fedora V4L2 camera device visibility:
-
-```bash
-ls -l /dev/video*
-```
-
----
-
-## 4. Usage in VS Code
-
-1. Open the `smart_attendance/` folder in **VS Code**.
-2. `.vscode/settings.json` automatically selects `./venv/bin/python`.
-3. Open **Run and Debug** (`Ctrl+Shift+D`) and pick one of the pre-configured profiles in `.vscode/launch.json`:
-   - **Launch GUI (Streamlit Attendance App)** — opens the local Streamlit web UI at `http://localhost:8501`
-   - **CLI: Encode Registered Students** — runs `python main.py --encode`
-   - **CLI: Live Camera Attendance (V4L2)** — runs `python main.py --recognize --camera-index 0`
-   - **CLI: Evaluate Biometric Metrics (FAR/FRR/EER)** — runs `python main.py --evaluate`
-
----
-
-## 5. Terminal / CLI Usage
-
-Activate the local virtual environment:
-
-```bash
-source venv/bin/activate
-```
-
-### Launch Streamlit GUI (strictly localhost)
-```bash
-streamlit run app.py --server.address localhost --browser.gatherUsageStats false
-```
-
-### Register a Student & Build 128-d Embeddings
-Place student images in `data/raw_students/` named `<student_id>_<student_name>.jpg` (e.g., `101_Ahmed_Ali.jpg`), or upload them via the Streamlit GUI:
-
-```bash
-python main.py --add-student 101 "Ahmed Ali" --course "Pattern Recognition"
-python main.py --encode
-```
-
-### Run Live V4L2 Webcam Attendance
-```bash
-python main.py --recognize --camera-index 0 --threshold 0.50
-```
-Press `q` or `Esc` in the OpenCV window to quit cleanly.
-
-### Check Single Image & Roster Status
-```bash
-python main.py --verify-image path/to/probe.jpg
-python main.py --status
-```
-
-### Run Biometric Evaluation (FAR / FRR / EER & Confusion Matrix)
-Place evaluation images in `data/test_dataset/`:
-- **Genuine probes:** `<student_id>_<label>.jpg` (or inside `data/test_dataset/genuine/`)
-- **Impostor probes:** `impostor_<label>.jpg` / `unknown_<label>.jpg` (or inside `data/test_dataset/impostor/`)
-
-```bash
-python main.py --evaluate --threshold 0.50
-```
-
-Generated outputs appear in `outputs/evaluation/`:
-- `far_frr_eer_curve.png`
-- `confusion_matrix.png`
-- `evaluation_details.csv`
-- `metrics_summary.json`
+1. **Enrollment & Dataset:** Add student IDs/names to your session roster, upload face photos or capture via browser camera (`st.camera_input`), and click **Build / Rebuild 128-d Embeddings (Session RAM)**.
+2. **Live Attendance:** Start the browser webcam stream (`streamlit-webrtc`), blink naturally to satisfy the EAR liveness FSM (`WAITING_FOR_OPEN -> EYES_OPEN -> BLINK_CLOSING -> VERIFIED`), or use **Browser Snapshot / Upload Image (Fallback)**.
+3. **Biometric Evaluation & Logs:** Upload genuine/impostor probe images to generate in-memory FAR/FRR/EER curves and confusion matrices, and export attendance CSVs or evaluation reports via download buttons.
