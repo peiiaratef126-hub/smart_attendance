@@ -1,5 +1,9 @@
 # Pattern Recognition Student Attendance System
 
+**🚀 [Live Demo](https://smartattendance-irknrlkwjyr2wgwxfkhlx4.streamlit.app)**
+
+> The demo runs the `cloud-demo` branch and processes camera images on a remote server.
+
 A **100% local, privacy-preserving biometric student attendance system** built with Python, OpenCV (Linux **V4L2** camera backend), `dlib` / `face_recognition`, `scikit-learn`, and **Streamlit**, configured for **Visual Studio Code** on **Fedora Linux**.
 
 > **Privacy & Local-Only Guarantee:** All student photos, 128-d facial embeddings, V4L2 camera frames, daily CSV attendance logs, and evaluation plots remain strictly on `localhost`. Zero network requests, cloud APIs, or remote uploads are performed by the application.
